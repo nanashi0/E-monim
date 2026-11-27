@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E-모님 시스템 구조</title>
+<style>
+  :root {
+    --bg: #f5f5f2; --card: #ffffff; --ink: #1c1c1e; --muted: #66666c; --line: #dcdcd6;
+    --kakao: #fee500; --kakao-soft: #fff7b8; --kakao-stroke: #d9c200;
+    --server: #2f6feb; --server-soft: #e7eeff;
+    --llm: #7a4cd8; --llm-soft: #f0e9ff;
+    --tool: #0e8f7e; --tool-soft: #e0f4f0;
+    --band1: #fffbe0; --band2: #f1f4fb; --code: #f3f3ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416; --card: #1e1e21; --ink: #ededee; --muted: #a0a0a6; --line: #35353a;
+      --kakao: #fee500; --kakao-soft: #3a3410; --kakao-stroke: #b8a400;
+      --server: #6f9bff; --server-soft: #1c2740;
+      --llm: #a785f0; --llm-soft: #2a2140;
+      --tool: #3cc2ad; --tool-soft: #16302c;
+      --band1: #222014; --band2: #1a1e28; --code: #26262a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+    line-height: 1.6; -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1120px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 { font-size: 22px; margin: 56px 0 6px; letter-spacing: -0.01em; }
+  .lead { color: var(--muted); margin: 0; font-size: 17px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+
+  /* 4단계 요약 */
+  .phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 28px; }
+  .phase { padding: 18px; position: relative; }
+  .phase .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 99px; margin-bottom: 8px; }
+  .phase b { display: block; font-size: 17px; margin-bottom: 4px; }
+  .phase p { margin: 0; color: var(--muted); font-size: 14px; }
+  .t-user { background: var(--kakao); color: #191600; }
+  .t-queue { background: var(--server-soft); color: var(--server); }
+  .t-llm { background: var(--llm-soft); color: var(--llm); }
+  .t-out { background: var(--tool-soft); color: var(--tool); }
+
+  /* 시퀀스 다이어그램 */
+  .diagram { padding: 12px; overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  svg text { font-family: inherit; fill: var(--ink); }
+  svg .muted { fill: var(--muted); }
+  svg .lifeline { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 5; }
+  svg .msg { stroke: var(--ink); stroke-width: 1.6; fill: none; }
+  svg .ret { stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 6 4; fill: none; }
+  svg .final { stroke: var(--server); stroke-width: 2.2; fill: none; }
+  svg .ah { fill: var(--ink); }
+  svg .ah-ret { fill: var(--muted); }
+  svg .ah-final { fill: var(--server); }
+  svg .band1 { fill: var(--band1); }
+  svg .band2 { fill: var(--band2); }
+  svg .h-user { fill: var(--kakao); stroke: var(--kakao-stroke); }
+  svg .h-user + text, svg .h-user ~ .on-yellow { fill: #191600; }
+  svg .h-kakao { fill: var(--kakao-soft); stroke: var(--kakao-stroke); }
+  svg .h-server { fill: var(--server-soft); stroke: var(--server); }
+  svg .h-llm { fill: var(--llm-soft); stroke: var(--llm); }
+  svg .h-tool { fill: var(--tool-soft); stroke: var(--tool); }
+  svg .band-label { font-size: 13px; font-weight: 700; }
+  svg .lbl { font-size: 14px; font-weight: 650; }
+  svg .det { font-size: 12.5px; }
+
+  /* 단계 상세 */
+  .steps { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .step { padding: 20px; }
+  .step h3 { margin: 0 0 6px; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .step p { margin: 0 0 12px; color: var(--muted); font-size: 14.5px; }
+  .nums { font-size: 13px; font-weight: 700; padding: 1px 9px; border-radius: 99px; white-space: nowrap; }
+  pre {
+    margin: 0; background: var(--code); border-radius: 10px; padding: 12px 14px; overflow-x: auto;
+    font: 12.5px/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--ink);
+  }
+  pre .c { color: var(--muted); }
+
+  /* 5초 타임라인 */
+  .why { padding: 22px; }
+  .why p { margin: 0 0 18px; color: var(--muted); }
+  .tl { position: relative; height: 150px; margin: 8px 4px 0; }
+  .tl .axis { position: absolute; left: 0; right: 0; bottom: 22px; border-top: 1px solid var(--line); }
+  .tl .tick { position: absolute; bottom: 0; font-size: 12px; color: var(--muted); transform: translateX(-50%); }
+  .tl .bar { position: absolute; height: 26px; border-radius: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 8px; white-space: nowrap; overflow: hidden; }
+  .tl .limit { position: absolute; top: 0; bottom: 22px; border-left: 2px dashed #d64545; }
+  .tl .limit span { position: absolute; top: -2px; left: 6px; font-size: 12px; font-weight: 700; color: #d64545; white-space: nowrap; }
+  .legend-note { font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+  /* 사용 예시 */
+  .examples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .ex { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+  .ex h3 { margin: 0 0 4px; font-size: 16px; }
+  .bubble { max-width: 88%; padding: 8px 12px; border-radius: 14px; font-size: 14.5px; }
+  .me { align-self: flex-end; background: var(--kakao); color: #191600; border-top-right-radius: 4px; }
+  .bot { align-self: flex-start; background: var(--code); border-top-left-radius: 4px; }
+  .bot.wait { color: var(--muted); font-size: 13.5px; }
+  .toolchip { align-self: center; font: 12px ui-monospace, Consolas, monospace; color: var(--llm); background: var(--llm-soft); border-radius: 99px; padding: 3px 10px; }
+  .toolchip.plan { color: var(--muted); background: var(--code); }
+
+  /* 사용 방법 & 구성 요소 */
+  .howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .howto .card { padding: 16px 18px; }
+  .howto b { display: block; margin-bottom: 2px; }
+  .howto span { color: var(--muted); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+  th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .st { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+  .st.on { background: var(--tool-soft); color: var(--tool); }
+  .st.plan { background: var(--code); color: var(--muted); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 860px) {
+    .phases, .examples, .howto { grid-template-columns: 1fr 1fr; }
+    .steps { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .phases, .examples, .howto { grid-template-columns: 1fr; }
+    h1 { font-size: 27px; }
+    th, td { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>E-모님 핵심 시스템 구조</h1>
+  <p class="lead">카카오톡 대화 하나로 정보 조회와 가전 제어까지. 요청이 어떻게 전달되고 처리되는지 정리했습니다.</p>
+
+  <section class="phases" aria-label="처리 4단계 요약">
+    <div class="card phase"><span class="tag t-user">1. 요청</span><b>카카오톡으로 말하기</b><p>사람과 대화하듯 정보나 가전 제어(로봇청소기, 에어컨, 세탁건조기 등)를 요청</p></div>
+    <div class="card phase"><span class="tag t-queue">2. 접수 · 큐</span><b>폴백 블록 → 서버 큐</b><p>카카오 챗봇이 폴백 블록으로 요청을 서버에 넘기고, 서버는 작업을 큐에 쌓음</p></div>
+    <div class="card phase"><span class="tag t-llm">3. LLM 처리</span><b>응답 · 도구 호출</b><p>LLM이 쌓인 작업을 꺼내 답변을 만들고 필요한 도구(가전 제어 등)를 호출</p></div>
+    <div class="card phase"><span class="tag t-out">4. 자연어 전달</span><b>카카오톡으로 답장</b><p>응답과 도구 호출 결과를 자연어 문장으로 바꿔 카카오톡 말풍선으로 전달</p></div>
+  </section>
+
+  <h2>데이터 전달 흐름</h2>
+  <p class="sub">"에어컨 23도로 켜줘" 한 문장이 처리되는 순서입니다. 실선은 요청, 점선은 응답입니다.</p>
+  <div class="card diagram">
+    <svg viewBox="0 0 1100 745" role="img" aria-label="사용자, 카카오 챗봇, E-모님 서버, 작업 큐와 LLM, 도구 사이의 10단계 메시지 흐름">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+        <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-ret"/></marker>
+        <marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-final"/></marker>
+      </defs>
+
+      <!-- 구간 배경 -->
+      <rect class="band1" x="10" y="98" width="1080" height="250" rx="12"/>
+      <text class="band-label" x="1074" y="124" text-anchor="end">① ~ ④ 즉시 응답 구간 · 5초 이내</text>
+      <rect class="band2" x="10" y="356" width="1080" height="380" rx="12"/>
+      <text class="band-label" x="1074" y="382" text-anchor="end">⑤ ~ ⑩ 큐 처리 구간 · 콜백 (최대 5분)</text>
+
+      <!-- 참여자 -->
+      <rect class="h-user" x="20" y="18" width="180" height="62" rx="10"/>
+      <text x="110" y="45" text-anchor="middle" font-size="16" font-weight="700" style="fill:#191600">사용자</text>
+      <text x="110" y="66" text-anchor="middle" font-size="12.5" style="fill:#4a4300">카카오톡</text>
+
+      <rect class="h-kakao" x="240" y="18" width="180" height="62" rx="10"/>
+      <text x="330" y="45" text-anchor="middle" font-size="16" font-weight="700">카카오 챗봇</text>
+      <text x="330" y="66" text-anchor="middle" font-size="12.5" class="muted">오픈빌더 · 폴백 블록</text>
+
+      <rect class="h-server" x="460" y="18" width="180" height="62" rx="10"/>
+      <text x="550" y="45" text-anchor="middle" font-size="16" font-weight="700">E-모님 서버</text>
+      <text x="550" y="66" text-anchor="middle" font-size="12.5" class="muted">스킬 서버 · 요청 접수</text>
+
+      <rect class="h-llm" x="680" y="18" width="180" height="62" rx="10"/>
+      <text x="770" y="45" text-anchor="middle" font-size="16" font-weight="700">작업 큐 · LLM</text>
+      <text x="770" y="66" text-anchor="middle" font-size="12.5" class="muted">gpt-6-luna</text>
+
+      <rect class="h-tool" x="900" y="18" width="180" height="62" rx="10"/>
+      <text x="990" y="45" text-anchor="middle" font-size="16" font-weight="700">도구</text>
+      <text x="990" y="66" text-anchor="middle" font-size="12.5" class="muted">가전 제어 · 정보 조회</text>
+
+      <!-- 생명선 -->
+      <line class="lifeline" x1="110" y1="80" x2="110" y2="736"/>
+      <line class="lifeline" x1="330" y1="80" x2="330" y2="736"/>
+      <line class="lifeline" x1="550" y1="80" x2="550" y2="736"/>
+      <line class="lifeline" x1="770" y1="80" x2="770" y2="736"/>
+      <line class="lifeline" x1="990" y1="80" x2="990" y2="736"/>
+
+      <!-- ① -->
+      <line class="msg" x1="110" y1="160" x2="326" y2="160" marker-end="url(#a)"/>
+      <text class="lbl" x="220" y="151" text-anchor="middle">① 메시지 전송</text>
+      <text class="det muted" x="220" y="179" text-anchor="middle">"에어컨 23도로 켜줘"</text>
+      <!-- ② -->
+      <line class="msg" x1="330" y1="218" x2="546" y2="218" marker-end="url(#a)"/>
+      <text class="lbl" x="440" y="209" text-anchor="middle">② 폴백 블록 → 스킬 호출</text>
+      <text class="det muted" x="440" y="237" text-anchor="middle">발화 · 사용자 ID · callbackUrl</text>
+      <!-- ③ -->
+      <line class="ret" x1="550" y1="276" x2="334" y2="276" marker-end="url(#ar)"/>
+      <text class="lbl" x="440" y="267" text-anchor="middle">③ 즉시 접수 응답</text>
+      <text class="det muted" x="440" y="295" text-anchor="middle">useCallback: true</text>
+      <!-- ④ -->
+      <line class="ret" x1="330" y1="320" x2="114" y2="320" marker-end="url(#ar)"/>
+      <text class="lbl" x="220" y="311" text-anchor="middle">④ 대기 말풍선</text>
+      <text class="det muted" x="220" y="339" text-anchor="middle">"잠깐만요, 확인하고 있어요"</text>
+
+      <!-- ⑤ -->
+      <line class="msg" x1="550" y1="420" x2="766" y2="420" marker-end="url(#a)"/>
+      <text class="lbl" x="660" y="411" text-anchor="middle">⑤ 작업 큐에 등록</text>
+      <text class="det muted" x="660" y="439" text-anchor="middle">대화 기록 + 현재 기기 상태</text>
+      <!-- ⑥ -->
+      <line class="msg" x1="770" y1="478" x2="986" y2="478" marker-end="url(#a)"/>
+      <text class="lbl" x="880" y="469" text-anchor="middle">⑥ 도구 호출</text>
+      <text class="det muted" x="880" y="497" text-anchor="middle">control_device(에어컨, 냉방 23도)</text>
+      <!-- ⑦ -->
+      <line class="ret" x1="990" y1="536" x2="774" y2="536" marker-end="url(#ar)"/>
+      <text class="lbl" x="880" y="527" text-anchor="middle">⑦ 실행 결과</text>
+      <text class="det muted" x="880" y="555" text-anchor="middle">에어컨: 켜짐, 냉방 23도</text>
+      <!-- ⑧ -->
+      <line class="ret" x1="770" y1="594" x2="554" y2="594" marker-end="url(#ar)"/>
+      <text class="lbl" x="660" y="585" text-anchor="middle">⑧ 자연어 답변 생성</text>
+      <text class="det muted" x="660" y="613" text-anchor="middle">"에어컨을 23도로 켰어요."</text>
+      <!-- ⑨ -->
+      <line class="final" x1="550" y1="652" x2="334" y2="652" marker-end="url(#af)"/>
+      <text class="lbl" x="440" y="643" text-anchor="middle">⑨ callbackUrl로 전송</text>
+      <text class="det muted" x="440" y="671" text-anchor="middle">유효 5분 · 1회만 사용</text>
+      <!-- ⑩ -->
+      <line class="final" x1="330" y1="702" x2="114" y2="702" marker-end="url(#af)"/>
+      <text class="lbl" x="220" y="693" text-anchor="middle">⑩ 최종 말풍선</text>
+      <text class="det muted" x="220" y="721" text-anchor="middle">"에어컨을 23도로 켰어요."</text>
+    </svg>
+  </div>
+
+  <h2>단계별로 오가는 데이터</h2>
+  <p class="sub">실제 서버가 주고받는 형식입니다.</p>
+  <section class="steps">
+    <div class="card step">
+      <h3><span class="nums t-user">①</span>사용자 요청</h3>
+      <p>앱 설치나 기기 등록 없이 E-모님 카카오톡 채널에 평소 말투로 보냅니다. 정해진 명령어가 없어도 됩니다.</p>
+      <pre><span class="c">// 사용자가 보낸 메시지</span>
+"더운데 에어컨 23도로 켜줘"</pre>
+    </div>
+    <div class="card step">
+      <h3><span class="nums t-queue">② ~ ⑤</span>폴백 블록 → 서버 접수 · 큐</h3>
+      <p>정해진 시나리오에 없는 말은 모두 폴백 블록으로 가고, 폴백 블록이 서버를 호출합니다. 서버는 바로 "접수했어요"라고 답한 뒤 작업을 큐에 넣습니다.</p>
+      <pre><span class="c">// 카카오 → 서버 (스킬 요청)</span>
+{"userRequest": {
+  "utterance": "더운데 에어컨 23도로 켜줘",
+  "user": {"id": "…"},
+  "callbackUrl": "https://…kakao.com/…"
+}}
+<span class="c">// 서버 → 카카오 (즉시 응답)</span>
+{"version": "2.0", "useCallback": true}</pre>
+    </div>
+    <div class="card step">
+      <h3><span class="nums t-llm">⑥ ~ ⑦</span>LLM 처리 · 도구 호출</h3>
+      <p>LLM이 대화 기록과 현재 기기 상태를 보고 할 일을 정합니다. 가전 제어가 필요하면 도구를 호출하고, 사용자에게 보낼 확인 문장도 함께 만듭니다.</p>
+      <pre><span class="c">// LLM이 고른 도구 호출</span>
+control_device(
+  device = "에어컨",
+  state  = "켜짐, 냉방 23도",
+  reply  = "에어컨을 23도로 켰어요."
+)</pre>
+    </div>
+    <div class="card step">
+      <h3><span class="nums t-out">⑧ ~ ⑩</span>자연어로 카카오톡 전달</h3>
+      <p>도구 실행 결과를 자연어 문장으로 정리해 카카오가 준 callbackUrl로 보냅니다. 카카오는 이 내용을 사용자 채팅방에 말풍선으로 띄웁니다.</p>
+      <pre><span class="c">// 서버 → callbackUrl</span>
+{"version": "2.0", "template": {"outputs": [
+  {"simpleText": {"text": "에어컨을 23도로 켰어요."}}
+]}}</pre>
+    </div>
+  </section>
+
+  <h2>왜 큐(콜백)를 쓰나요?</h2>
+  <div class="card why">
+    <p>카카오 챗봇은 서버가 <b>5초 안에</b> 답하지 않으면 실패로 처리합니다. LLM 처리와 실제 가전 제어까지 합치면 이 시간을 넘길 수 있습니다. 그래서 서버는 먼저 접수 응답만 보내고, 결과는 카카오가 발급한 callbackUrl(최대 5분, 1회)로 따로 보냅니다.</p>
+    <div class="tl" aria-label="처리 시간 예시 타임라인">
+      <div class="bar" style="left:0%; width:4%; top:6px; background:var(--server-soft); color:var(--server)" title="접수 응답 약 0.3초">접수</div>
+      <div class="bar" style="left:4%; width:24%; top:40px; background:var(--llm-soft); color:var(--llm)">LLM 처리 약 1.8초</div>
+      <div class="bar" style="left:28%; width:36%; top:74px; background:var(--tool-soft); color:var(--tool)">가전 제어 (기기에 따라 수 초)</div>
+      <div class="bar" style="left:64%; width:10%; top:108px; background:var(--kakao-soft); color:var(--ink)">전송</div>
+      <div class="limit" style="left:62.5%"><span>카카오 5초 제한</span></div>
+      <div class="axis"></div>
+      <span class="tick" style="left:0%">0초</span>
+      <span class="tick" style="left:25%">2초</span>
+      <span class="tick" style="left:50%">4초</span>
+      <span class="tick" style="left:75%">6초</span>
+      <span class="tick" style="left:100%; transform:translateX(-100%)">8초</span>
+    </div>
+    <div class="legend-note">접수 응답과 LLM 처리 시간은 11/24 시연 서버에서 잰 값이고, 가전 제어 시간은 연동할 기기에 따라 달라지는 예상치입니다. 콜백 덕분에 전체 처리가 5초를 넘어도 사용자는 대기 말풍선을 먼저 받고 결과도 놓치지 않습니다.</div>
+  </div>
+
+  <h2>사용 방식</h2>
+  <p class="sub">사용자가 하는 일은 채널 추가와 대화뿐입니다.</p>
+  <section class="howto">
+    <div class="card"><b>1. 채널 추가</b><span>카카오톡에서 E-모님 채널을 친구로 추가</span></div>
+    <div class="card"><b>2. 평소처럼 말하기</b><span>"청소기 돌려줘", "에어컨 어때?"처럼 자연스럽게 요청</span></div>
+    <div class="card"><b>3. 결과 받기</b><span>대기 말풍선 뒤에 처리 결과가 말풍선으로 도착</span></div>
+  </section>
+
+  <section class="examples" style="margin-top:14px">
+    <div class="card ex">
+      <h3>가전 제어</h3>
+      <div class="bubble me">로봇청소기 돌려줘</div>
+      <div class="bubble bot wait">잠깐만요, 확인하고 있어요</div>
+      <div class="toolchip">control_device(로봇청소기, 청소 중)</div>
+      <div class="bubble bot">로봇청소기 청소를 시작했어요.</div>
+    </div>
+    <div class="card ex">
+      <h3>상태 확인</h3>
+      <div class="bubble me">에어컨 지금 어때?</div>
+      <div class="bubble bot wait">잠깐만요, 확인하고 있어요</div>
+      <div class="toolchip">현재 기기 상태 참조</div>
+      <div class="bubble bot">에어컨은 냉방 23도로 켜져 있어요.</div>
+    </div>
+    <div class="card ex">
+      <h3>정보 조회</h3>
+      <div class="bubble me">내일 비 와?</div>
+      <div class="bubble bot wait">잠깐만요, 확인하고 있어요</div>
+      <div class="toolchip plan">날씨 조회 도구 · 연동 예정</div>
+      <div class="bubble bot">날씨 알림 기능은 아직 준비 중이에요.</div>
+    </div>
+  </section>
+
+  <h2>구성 요소</h2>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>구성 요소</th><th>역할</th><th>상태</th></tr></thead>
+      <tbody>
+        <tr><td>카카오톡 채널</td><td>사용자가 대화하는 창구</td><td><span class="st on">운영 중</span></td></tr>
+        <tr><td>카카오 챗봇 (오픈빌더)</td><td>시나리오 블록은 고정 답변, 그 외 발화는 폴백 블록이 서버로 전달 (콜백 사용)</td><td><span class="st on">운영 중</span></td></tr>
+        <tr><td>E-모님 서버</td><td>요청 접수, 작업 큐, 사용자별 대화 기록, callbackUrl 전송</td><td><span class="st on">시연 중</span></td></tr>
+        <tr><td>LLM (gpt-6-luna)</td><td>자연어 이해, 도구 선택, 답변 문장 생성</td><td><span class="st on">시연 중</span></td></tr>
+        <tr><td>가전 제어 도구</td><td>현재는 시뮬레이션, Home Assistant로 실제 기기 제어 예정</td><td><span class="st plan">연동 예정</span></td></tr>
+        <tr><td>정보 조회 도구</td><td>날씨, 버스 도착 정보</td><td><span class="st plan">연동 예정</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <footer>E-모님 · 조별 과제 · 2026년 11월</footer>
+</main>
+</body>
+</html>
