@@ -10,7 +10,6 @@ OpenAI 키는 실행할 때 입력한다 (환경변수 OPENAI_API_KEY가 있으�
 """
 import json
 import os
-import re
 import secrets
 import threading
 import time
@@ -41,20 +40,6 @@ HISTORY = defaultdict(lambda: deque(maxlen=10))  # 사용자별 최근 대화 10
 RATE_LIMIT, RATE_WINDOW = 4, 60  # 사용자당 1분에 4번까지만 LLM 처리
 LIMIT_TEXT = "요청이 너무 많아요. 1분 뒤에 다시 말씀해 주세요."
 POOL = ThreadPoolExecutor(max_workers=4)  # 전체 동시 처리 상한 (몰려도 작업이 무한정 늘지 않게)
-
-# 시연 녹화용 고정 답변: 이 문장이 오면 LLM 없이 몇 초 뒤 이 답을 보낸다 (비용 0이라 횟수 제한도 안 셈)
-# 폰 자동 띄어쓰기 때문에 띄어쓰기·문장부호는 무시하고 비교
-def _norm(text):
-    return re.sub(r"[\s.,!?~]", "", text)
-
-
-FIXED = {_norm(k): v for k, v in {
-    "에어컨 켜줘": "네, 에어컨을 켤게요.",
-    "전등 꺼줘": "네, 전등을 끌게요.",
-    "너무 덥다 이런날에 어떻게 사냐 에어컨 18도로 켜줘": "많이 더우시죠? 에어컨을 18도로 켤게요.",
-    "너무 어둡다 불좀 켜줘": "네, 불을 켰어요.",
-}.items()}
-FIXED_DELAY = 3  # 초. 콜백이 꺼진 블록은 4.5초 안에 답해야 하니 4 미만으로
 _lock = threading.Lock()
 _recent = defaultdict(lambda: deque(maxlen=RATE_LIMIT))  # 사용자별 최근 처리 시각
 _pending = {}  # 사용자별 대기열 (도착 순서)
@@ -120,10 +105,6 @@ TOOLS = [{
 
 def answer(user, utterance, timeout):
     """LLM 호출 한 번으로 답을 만든다."""
-    fixed = FIXED.get(_norm(utterance))
-    if fixed:
-        time.sleep(FIXED_DELAY)
-        return fixed
     history = HISTORY[user]
     history.append({"role": "user", "content": utterance})
     try:
@@ -200,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
         if callback_url and not is_kakao(callback_url):
             print("카카오가 아닌 콜백 주소라 무시:", callback_url, flush=True)
             return self._send(400, {})
-        if _norm(utterance) not in FIXED and not allow(user):
+        if not allow(user):
             log(utterance, LIMIT_TEXT, time.time(), "[횟수 제한]")
             return self._send(200, kakao_text(LIMIT_TEXT))
 
